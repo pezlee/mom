@@ -450,6 +450,36 @@
       border-top: 2px dashed #e2e8f0;
     }
 
+    .elder-status-pill {
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin: 12px 0 8px 0;
+      font-size: calc(16px * var(--elder-scale));
+      font-weight: 800;
+      line-height: 1.45;
+    }
+
+    .elder-status-pill.empty-state {
+      background: #fffbeb;
+      border: 2px solid #fcd34d;
+      color: #92400e;
+    }
+
+    .elder-status-pill.saved-state {
+      background: #ecfdf5;
+      border: 2px solid #6ee7b7;
+      color: #065f46;
+    }
+
+    .elder-missing-box {
+      background: #fef2f2;
+      border: 2px solid #fca5a5;
+      border-radius: 16px;
+      padding: 14px;
+      margin-top: 12px;
+      color: #991b1b;
+    }
+
     /* Google Sheet 連線狀態橫幅 */
     .sync-banner {
       display: flex;
@@ -822,10 +852,14 @@
       <button type="button" id="elderPmBtn" class="elder-choice-btn">🌙 晚上量測</button>
     </div>
 
-    <!-- 第三步：輸入五項數字（超標自動亮紅色警示燈） -->
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin: 14px 0 8px 0;">
+    <!-- 時段填寫狀態防呆提示條 -->
+    <div id="elderSessionStatusPill" class="elder-status-pill empty-state">
+      ⚠️ 本時段尚未儲存，請填寫下方 5 項後按綠色儲存鍵
+    </div>
+
+    <!-- 第三步：輸入五項數字（超標自動亮紅色警示燈，預設留白防呆） -->
+    <div style="margin: 12px 0 8px 0;">
       <label class="elder-step-label" style="margin:0;">3. 請輸入量測數字：</label>
-      <button type="button" id="elderCopyPrevBtn" class="elder-quick-btn">📋 帶入上次數值</button>
     </div>
 
     <div id="elderCardSbp" class="elder-field-card">
@@ -889,6 +923,16 @@
     </div>
 
     <button type="button" id="elderSaveBtn" class="elder-save-btn">✅ 儲存這筆量測紀錄</button>
+
+    <!-- 漏填項目防呆確認區（頁面內互動，不用瀏覽器原生彈窗） -->
+    <div id="elderMissingConfirmBox" class="elder-missing-box hidden">
+      <div id="elderMissingText" style="font-size:calc(16px * var(--elder-scale)); font-weight:900; margin-bottom:10px;"></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <button type="button" id="elderBackToFillBtn" class="btn" style="justify-content:center; font-size:calc(15px * var(--elder-scale)); font-weight:800; padding:10px;">✏️ 返回補填</button>
+        <button type="button" id="elderForceSaveBtn" class="btn btn-primary" style="justify-content:center; font-size:calc(15px * var(--elder-scale)); font-weight:800; padding:10px;">仍要直接儲存</button>
+      </div>
+    </div>
+
     <div id="elderSyncNotice" style="text-align:center; font-size:calc(14px * var(--elder-scale)); font-weight:700; color:#475569; margin-top:10px;">
       儲存後會自動保留在紀錄表中
     </div>
@@ -1448,6 +1492,25 @@ function doPost(e) {
     document.getElementById('elderInputTemp').value = existing ? (isAm ? (existing.amTemp ?? '') : (existing.pmTemp ?? '')) : '';
     document.getElementById('elderInputSpo2').value = existing ? (isAm ? (existing.amSpo2 ?? '') : (existing.pmSpo2 ?? '')) : '';
 
+    const statusPill = document.getElementById('elderSessionStatusPill');
+    const missingBox = document.getElementById('elderMissingConfirmBox');
+    if (missingBox) missingBox.classList.add('hidden');
+
+    const hasSessionData = existing && (isAm
+      ? (existing.amSbp !== null || existing.amDbp !== null || existing.amPulse !== null || existing.amTemp !== null || existing.amSpo2 !== null)
+      : (existing.pmSbp !== null || existing.pmDbp !== null || existing.pmPulse !== null || existing.pmTemp !== null || existing.pmSpo2 !== null));
+
+    const sessionLabel = isAm ? '早上' : '晚上';
+    if (statusPill) {
+      if (hasSessionData) {
+        statusPill.className = 'elder-status-pill saved-state';
+        statusPill.textContent = `✅ ${elderSelectedDate} ${sessionLabel}「已有儲存紀錄」（可直接修改數字後按儲存更新）`;
+      } else {
+        statusPill.className = 'elder-status-pill empty-state';
+        statusPill.textContent = `⚠️ ${elderSelectedDate} ${sessionLabel}「尚未儲存」，請輸入 5 項數字後按下方綠色儲存鍵`;
+      }
+    }
+
     const notice = document.getElementById('elderSyncNotice');
     if (notice) {
       notice.textContent = gsConfig.url && isAppsScriptUrl(gsConfig.url)
@@ -1466,22 +1529,59 @@ function doPost(e) {
       box.innerHTML = '<div style="font-size:15px; color:#64748b;">目前還沒有任何紀錄，填好上方數字按綠色儲存鍵即可！</div>';
       return;
     }
-    box.innerHTML = recent.map(r => {
-      const amStr = (r.amSbp || r.amDbp || r.amPulse) ? `早 ${r.amSbp ?? '-'}/${r.amDbp ?? '-'} (心跳${r.amPulse ?? '-'})` : '早 尚未填寫';
-      const pmStr = (r.pmSbp || r.pmDbp || r.pmPulse) ? `晚 ${r.pmSbp ?? '-'}/${r.pmDbp ?? '-'} (心跳${r.pmPulse ?? '-'})` : '晚 尚未填寫';
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:10px 12px;">
-          <div>
-            <div style="font-size:calc(17px * var(--elder-scale)); font-weight:900; color:#0f172a;">${r.date}</div>
-            <div style="font-size:calc(14px * var(--elder-scale)); color:#334155; font-weight:600;">${amStr} ｜ ${pmStr}</div>
+
+    const fmtVal = (val, type, suffix = '') => {
+      if (val === null || val === undefined || val === '') {
+        return '<span style="color:#94a3b8;">未填</span>';
+      }
+      const alert = type === 'spo2' ? Number(val) < 95 : (type ? isAlertVal(type, val) : false);
+      return alert
+        ? `<strong style="color:#dc2626;">${val}${suffix}</strong>`
+        : `<strong style="color:#0f172a;">${val}${suffix}</strong>`;
+    };
+
+    const buildSessionRow = (r, isAm) => {
+      const sbp = isAm ? r.amSbp : r.pmSbp;
+      const dbp = isAm ? r.amDbp : r.pmDbp;
+      const pulse = isAm ? r.amPulse : r.pmPulse;
+      const temp = isAm ? r.amTemp : r.pmTemp;
+      const spo2 = isAm ? r.amSpo2 : r.pmSpo2;
+      const hasAny = sbp !== null || dbp !== null || pulse !== null || temp !== null || spo2 !== null;
+      const badge = isAm
+        ? '<span style="display:inline-block; background:#fef3c7; color:#b45309; border-radius:8px; padding:2px 8px; font-weight:900;">☀️ 早上</span>'
+        : '<span style="display:inline-block; background:#e0e7ff; color:#3730a3; border-radius:8px; padding:2px 8px; font-weight:900;">🌙 晚上</span>';
+
+      if (!hasAny) {
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:7px 0; border-top:1px dashed #e2e8f0;">
+            <div style="font-size:calc(15px * var(--elder-scale)); color:#94a3b8; font-weight:700;">${badge} 尚未填寫紀錄</div>
+            <button type="button" class="btn" data-elder-edit-date="${r.date}" data-elder-edit-session="${isAm ? 'am' : 'pm'}" style="font-size:calc(14px * var(--elder-scale)); padding:5px 10px; font-weight:800; background:#fffbeb; border-color:#fcd34d; color:#92400e;">補填</button>
           </div>
-          <button type="button" class="btn" data-elder-edit-date="${r.date}" style="font-size:calc(15px * var(--elder-scale)); padding:8px 12px; font-weight:800;">修改</button>
+        `;
+      }
+
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px dashed #e2e8f0;">
+          <div style="font-size:calc(15px * var(--elder-scale)); line-height:1.65; color:#334155;">
+            <div style="margin-bottom:2px;">${badge}</div>
+            <div>血壓：${fmtVal(sbp, 'sbp')} / ${fmtVal(dbp, 'dbp')}　心跳：${fmtVal(pulse, 'pulse')}</div>
+            <div>體溫：${fmtVal(temp, 'temp', '°')}　血氧：${fmtVal(spo2, 'spo2', '%')}</div>
+          </div>
+          <button type="button" class="btn" data-elder-edit-date="${r.date}" data-elder-edit-session="${isAm ? 'am' : 'pm'}" style="font-size:calc(14px * var(--elder-scale)); padding:7px 11px; font-weight:800; flex-shrink:0;">修改</button>
         </div>
       `;
-    }).join('');
+    };
+
+    box.innerHTML = recent.map(r => `
+      <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:16px; padding:10px 14px;">
+        <div style="font-size:calc(18px * var(--elder-scale)); font-weight:900; color:#0f172a; margin-bottom:4px;">📅 ${r.date}</div>
+        ${buildSessionRow(r, true)}
+        ${buildSessionRow(r, false)}
+      </div>
+    `).join('');
   }
 
-  function saveElderEntry() {
+  function saveElderEntry(allowPartial = false) {
     const sbp = toNum(document.getElementById('elderInputSbp').value);
     const dbp = toNum(document.getElementById('elderInputDbp').value);
     const pulse = toNum(document.getElementById('elderInputPulse').value);
@@ -1492,6 +1592,24 @@ function doPost(e) {
       showToast('請至少輸入一項量測數字再儲存喔！', true);
       return;
     }
+
+    const missingNames = [];
+    if (sbp === null) missingNames.push('收縮壓');
+    if (dbp === null) missingNames.push('舒張壓');
+    if (pulse === null) missingNames.push('心跳');
+    if (temp === null) missingNames.push('體溫');
+    if (spo2 === null) missingNames.push('血氧');
+
+    const missingBox = document.getElementById('elderMissingConfirmBox');
+    const missingText = document.getElementById('elderMissingText');
+    if (!allowPartial && missingNames.length > 0 && missingBox && missingText) {
+      missingText.textContent = `⚠️ 還有「${missingNames.join('、')}」尚未填寫，確定要直接儲存嗎？`;
+      missingBox.classList.remove('hidden');
+      missingBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+
+    if (missingBox) missingBox.classList.add('hidden');
 
     let target = records.find(r => normalizeDateStr(r.date) === elderSelectedDate);
     if (!target) {
@@ -1520,6 +1638,7 @@ function doPost(e) {
     records = sortRecords(records);
     saveState(false);
     syncMonthSelectors(false);
+    syncElderFormFromRecord();
     renderElderRecentList();
 
     const sessionName = elderSelectedSession === 'am' ? '早上' : '晚上';
@@ -1536,7 +1655,7 @@ function doPost(e) {
     return Array.from(set).sort();
   }
 
-  function syncMonthSelectors(forceAll = false) {
+  function syncMonthSelectors(defaultLatestSingle = false) {
     const months = getAvailableMonths();
     const startSel = document.getElementById('startMonthSelect');
     const endSel = document.getElementById('endMonthSelect');
@@ -1554,11 +1673,12 @@ function doPost(e) {
     startSel.innerHTML = optsHtml;
     endSel.innerHTML = optsHtml;
 
-    if (forceAll || !startMonth || !months.includes(startMonth)) {
-      startMonth = months[0];
+    const latestMonth = months[months.length - 1];
+    if (defaultLatestSingle || !startMonth || !months.includes(startMonth)) {
+      startMonth = latestMonth;
     }
-    if (forceAll || !endMonth || !months.includes(endMonth)) {
-      endMonth = months[months.length - 1];
+    if (defaultLatestSingle || !endMonth || !months.includes(endMonth)) {
+      endMonth = latestMonth;
     }
     if (startMonth > endMonth) {
       endMonth = startMonth;
@@ -1776,7 +1896,7 @@ function doPost(e) {
           lastRemoteHash = newHash;
           records = parsed;
           saveState(true);
-          syncMonthSelectors(false);
+          syncMonthSelectors(true);
           if (isElderMode) {
             syncElderFormFromRecord();
             renderElderRecentList();
@@ -2727,30 +2847,6 @@ function doPost(e) {
       });
     }
 
-    const elderCopyPrevBtn = document.getElementById('elderCopyPrevBtn');
-    if (elderCopyPrevBtn) {
-      elderCopyPrevBtn.addEventListener('click', () => {
-        const isAm = elderSelectedSession === 'am';
-        const prev = [...records].reverse().find(r => {
-          if (normalizeDateStr(r.date) === elderSelectedDate) return false;
-          return isAm
-            ? (r.amSbp !== null || r.amDbp !== null || r.amPulse !== null || r.amTemp !== null || r.amSpo2 !== null)
-            : (r.pmSbp !== null || r.pmDbp !== null || r.pmPulse !== null || r.pmTemp !== null || r.pmSpo2 !== null);
-        });
-        if (!prev) {
-          showToast(`找不到先前的${isAm ? '早上' : '晚上'}紀錄可帶入`, true);
-          return;
-        }
-        document.getElementById('elderInputSbp').value = isAm ? (prev.amSbp ?? '') : (prev.pmSbp ?? '');
-        document.getElementById('elderInputDbp').value = isAm ? (prev.amDbp ?? '') : (prev.pmDbp ?? '');
-        document.getElementById('elderInputPulse').value = isAm ? (prev.amPulse ?? '') : (prev.pmPulse ?? '');
-        document.getElementById('elderInputTemp').value = isAm ? (prev.amTemp ?? '') : (prev.pmTemp ?? '');
-        document.getElementById('elderInputSpo2').value = isAm ? (prev.amSpo2 ?? '') : (prev.pmSpo2 ?? '');
-        updateElderAlertStyles();
-        showToast(`已帶入 ${prev.date} ${isAm ? '早上' : '晚上'}的數值，可直接按 －/＋ 微調！`);
-      });
-    }
-
     document.querySelectorAll('.elder-step-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const targetId = btn.dataset.stepTarget;
@@ -2808,6 +2904,8 @@ function doPost(e) {
       if (!el) return;
       el.addEventListener('input', () => {
         updateElderAlertStyles();
+        const missingBox = document.getElementById('elderMissingConfirmBox');
+        if (missingBox) missingBox.classList.add('hidden');
         const v = String(el.value || '');
         if (item.next && v.length >= item.len && !v.endsWith('.')) {
           const nextEl = document.getElementById(item.next);
@@ -2816,11 +2914,24 @@ function doPost(e) {
       });
     });
 
-    document.getElementById('elderSaveBtn').addEventListener('click', saveElderEntry);
+    document.getElementById('elderSaveBtn').addEventListener('click', () => saveElderEntry(false));
+    document.getElementById('elderBackToFillBtn').addEventListener('click', () => {
+      const missingBox = document.getElementById('elderMissingConfirmBox');
+      if (missingBox) missingBox.classList.add('hidden');
+      const firstEmpty = ['elderInputSbp', 'elderInputDbp', 'elderInputPulse', 'elderInputTemp', 'elderInputSpo2']
+        .map(id => document.getElementById(id))
+        .find(el => el && toNum(el.value) === null);
+      if (firstEmpty) firstEmpty.focus();
+    });
+    document.getElementById('elderForceSaveBtn').addEventListener('click', () => saveElderEntry(true));
+
     document.getElementById('elderRecentList').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-elder-edit-date]');
       if (!btn) return;
       elderSelectedDate = normalizeDateStr(btn.dataset.elderEditDate);
+      if (btn.dataset.elderEditSession) {
+        elderSelectedSession = btn.dataset.elderEditSession;
+      }
       syncElderFormFromRecord();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -2914,7 +3025,9 @@ function doPost(e) {
     document.getElementById('btnAllMonths').addEventListener('click', () => {
       const months = getAvailableMonths();
       if (!months.length) return showToast('目前尚無月份資料', true);
-      syncMonthSelectors(true);
+      startMonth = months[0];
+      endMonth = months[months.length - 1];
+      syncMonthSelectors(false);
       refreshAll();
       showToast(`已顯示全部月份：${getRangeLabelText()}`);
     });
